@@ -25,3 +25,6 @@ build/
 hdl/
 Vitis_HAR/
 docs/reports/
+tcl/
+hardware_release/
+ip_repo/SystolicArray_IP/
