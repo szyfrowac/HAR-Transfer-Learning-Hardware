@@ -22,3 +22,6 @@ vivado_projects/
 Vitis_Zed/
 Vitis/
 build/
+hdl/
+Vitis_HAR/
+docs/reports/
