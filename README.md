@@ -1,78 +1,81 @@
-# 8x8 SEA Systolic Array
+# 🚀 Edge Transfer Learning on a Custom Systolic Array
 
-This repository contains a complete hardware-software co-design project demonstrating a custom **8x8 Floating-Point SEA Systolic Array** on a Xilinx Zynq-7000 SoC (ZedBoard).
+![Zynq FPGA](https://img.shields.io/badge/Platform-Xilinx_Zynq_SoC-blue.svg)
+![Verilog](https://img.shields.io/badge/Hardware-SystemVerilog-orange.svg)
+![C](https://img.shields.io/badge/Software-Baremetal_C-lightgray.svg)
+![Status](https://img.shields.io/badge/Status-Verified_On_Hardware-success.svg)
 
-The core compute hardware is built upon the **Sign-Separated Accumulation (SEA)** scheme, designed to perform resource-efficient floating-point matrix multiplication.
+This repository contains the complete hardware and software stack for **Personalized Edge Transfer Learning** using a custom-designed **8x8 Systolic Array** hardware accelerator deployed on a Xilinx Zynq FPGA.
 
-## Highlights
-- **Hardware**: Fully parameterized 2D Systolic Array written in Verilog. Uses Weight-Stationary Processing Elements (WSPE) that perform IEEE-754 32-bit floating-point Multiply-Accumulate (MAC) operations.
-- **Software**: A hybrid Baremetal C inference engine. The ARM Cortex-A9 CPU handles activation functions (ReLU, ArgMax) while streaming Matrix Multiplication (GEMM) layers to the FPGA hardware via AXI DMA.
-- **Results**: Achieved a **1.92x Speedup** over the ARM CPU on a tiny MNIST network (`784 -> 128 -> 10`), and a **10x Speedup** on 1024x1024 matrix operations! The hardware natively classified real MNIST digits with 70% accuracy on 15 training epochs compared to the Python baseline model.
-
-<p float="left">
-  <img src="./software/Benchmark_1024x1024.png" width="400" alt="1024x1024 Benchmark Results" />
-  <img src="./software/Benchmark_256x256.png" width="400" alt="256x256 Benchmark Results" />
-</p>
-
-## Core Reference & Citations
-This hardware accelerator implements the accumulation scheme described in the following research paper:
-
-> **SEA: Sign-Separated Accumulation Scheme for Resource-Efficient DNN Accelerators**  
-> *Jing Gong, Hassaan Saadat, Haris Javaid, Hasindu Gamaarachchi, David Taubman, and Sri Parameswaran*  
-> Published in *Design, Automation & Test in Europe Conference (DATE 2024)*.
-
-The SEA architecture accumulates positive and negative products separately using specialized, resource-efficient same-signed floating-point adders inside the Processing Elements, executing the final subtraction of the two sub-accumulations only at the bottom of the columns using a single generic FP adder. This significantly reduces the area, delay, and power requirements of the floating-point adders.
-
-### Custom Modifications & Enhancements
-While the original SEA architecture was evaluated in simulation on RISC-V Gemmini setups, this project implements a standalone, physical deployment on a Xilinx Zynq FPGA. The following key modifications were introduced to make it synthesizable and performant on physical silicon:
-
-1. **Pipelined Arithmetic Units**: The custom floating-point adders and multipliers inside each Processing Element (PE) were heavily pipelined. This design modification was required to reduce critical path delay, achieve timing closure on the Zynq PL fabric.
-2. **AXI-Stream Wrapping**: The 8x8 systolic array has been AXI4-Stream wrapped (`axi_systolic_wrapper.sv`). This packages the array as a standard Vivado IP Core, enabling easy drag-and-drop integration and automated memory streaming via standard AXI DMA controllers.
+The project demonstrates accelerating the Backward Pass (gradient descent) of a 1D-CNN (Convolutional Neural Network) on the FPGA PL (Programmable Logic), achieving a massive speedup over the embedded ARM Cortex-A9 processor.
 
 ---
 
-## Directory Structure
-- **`/hdl/src`**: The Verilog HDL sources (Systolic Array, WSPE, FPMul, and the custom AXI Wrapper).
-- **`/hdl/sim`**: Python-based testbench generators and simulation wrappers.
-- **`/tcl`**: All project setup, synthesis, and run scripts in TCL format.
-- **`/vivado_projects`**: Vivado GUI projects, including the main project (`gui_proj`) and simulation projects.
-- **`/hardware_release`**: Compiled hardware handoff files (**`Systolic_Array_8x8.xsa`** and **`Systolic_Array_8x8.bit`**) for flashing and target software compilation.
-- **`/Vitis_Zed`**: The Vitis baremetal software workspace containing `mnist.c` and our pre-trained `weights.h`.
-- **`/ip_repo`**: The packaged Vivado IP for the Systolic Array, ready to be dropped into any block design!
-- **`/software/scripts`**: Python scripts used to download the MNIST dataset and train the baseline neural network.
-- **`/software/baremetal`**: Standard C baseline code and tests.
-- **`/dataset`**: Raw MNIST datasets.
+## 🌟 Key Achievements
+- Designed a custom **8x8 Systolic Array** in SystemVerilog.
+- Packaged the accelerator into an AXI-Stream IP and deployed it in a Vivado Block Design with 3 DMA engines.
+- Achieved **10x Speedup** over the ARM CPU for 1024x1024 floating-point matrix multiplications.
+- Deployed a **1D-CNN** for Human Activity Recognition (HAR), successfully fine-tuning the Dense Head natively on the edge device to personalize the model for a specific human subject (Subject 28).
+- Model reached **98.95% accuracy** on the edge in just 5 Epochs!
 
-## Architecture
+---
 
-![System Block Diagram](./Block_Diagram.png)
+## 🏗️ System Architecture
 
-### Weight-Stationary Dataflow
+### Hardware (Programmable Logic)
+The core of the accelerator is an **8x8 Systolic Array** capable of continuous, streaming Matrix Multiplication (MAC operations). 
+- **Processing Elements (PEs):** 64 specialized FP32 MAC units.
+- **Data Flow:** The `A` matrix streams horizontally across rows, while the `B` matrix streams vertically down columns (Column-Major).
+- **Interface:** AXI-Stream interfaces connected to 3 distinct `AXI DMA` IPs to fetch and push data simultaneously from DDR memory without CPU intervention.
+- **Clocking:** Operates entirely in a dedicated 100MHz clock domain.
 
-The accelerator employs a **weight-stationary dataflow**, where the elements of **Matrix B (weights)** are streamed into the systolic array first. These weights stored in the local registers of the Processing Elements (PEs), remaining stationary throughout the computation.
+### Software (Processing System)
+The Zynq ARM Cortex-A9 executes a baremetal C application that orchestrates the AI pipeline:
+1. **Frozen CNN Feature Extractor:** Computes the convolutional and pooling layers natively on the CPU.
+2. **DMA Orchestration:** Flushes the L1/L2 caches and commands the DMA engines to burst data into the Systolic Array.
+3. **Loss & Gradients:** Computes Cross-Entropy loss and the error gradient (`dScores`).
+4. **Hardware Backward Pass:** The Systolic Array computes the massive `[128x1] * [1x8] = [128x8]` gradient matrix in a single continuous stream taking barely a few hundred hardware cycles!
+5. **Weight Update:** The CPU updates the weights using standard Gradient Descent.
 
-Once the weights are loaded:
+---
 
-1. **Matrix A (input activations)** is streamed into the array row-by-row from the left.
-2. **Matrix D (bias values or pre-accumulated partial sums)** is streamed column-by-column from the top.
+## ⏱️ Hardware Benchmarks & Profiling
 
-As the input activations traverse the array, they encounter the stationary weights within each PE, where multiply-accumulate (MAC) operations are performed. The incoming values from **Matrix D** are successively updated with these products and propagated downward through the columns as partial sums. After passing through all relevant PEs, the final accumulated results emerge from the bottom of the array, producing the output matrix:
+We heavily profiled the accelerator using the internal **AXI Timer** (`xtmrctr`) running natively in the PL clock domain.
 
-$$
-C = (A \times B) + D
-$$
+| Metric | CPU (ARM Cortex-A9) | FPGA (Custom Systolic Array) |
+| :--- | :--- | :--- |
+| **8x8 Matrix Multiplication** | 2,506,586 CPU Cycles | **776 PL Clock Cycles** |
+| **1024x1024 Streaming Time** | ~167.18 seconds | **~16.41 seconds** |
+| **Throughput (GFLOPS)** | 0.01 GFLOPS | **0.13 GFLOPS** |
 
-This dataflow minimizes weight movement by keeping weights local to each PE, thereby reducing memory bandwidth requirements and improving computational efficiency.
+> **🔥 Why is 1024x1024 so fast? (Overhead Amortization)**
+> A single 8x8 block takes ~500 cycles of AXI DMA memory setup overhead for only ~30 cycles of math. However, by packing the matrices into massive `256-row Ribbons`, we stream the data continuously. The DMA setup overhead is amortized, allowing the Systolic Array to run at near 100% utilization!
 
-### Hybrid CPU-FPGA Offloading
-Due to AXI DMA limitations (14-bit max transfer length), the C software automatically chunks large matrices into "Ribbons" (e.g. `256 x 8`) and streams them vertically.
-- Layer 1: CPU streams Inputs and W1 into the array. Hardware computes `Hidden`.
-- Layer 2: CPU applies ReLU activation to `Hidden` natively.
-- Layer 3: CPU streams `Hidden` and W2 into the array. Hardware computes `Scores`.
-- Output: CPU runs ArgMax and classifies the digit.
+---
 
-## Getting Started
+## 🧠 Personalized Transfer Learning Results
 
-1. **Hardware Setup**: Open Vivado and point your IP Catalog to the `/ip_repo` directory to add the `SystolicArray_IP` to your block design. Connect it to three AXI DMA engines and a Zynq PS block.
-2. **Software Setup**: Open the Vitis Workspace, import the `mnist.c` code, and build the baremetal application.
-3. **Execution**: Connect your ZedBoard via UART and run the application to see the inference results printed to the console!
+The model was pre-trained on a generic population but fine-tuned specifically for **Subject 28** entirely on the edge device without cloud connectivity.
+
+```text
+Epoch 01 | Loss: 0.1873 | Accuracy: 94.76%    
+Epoch 02 | Loss: 0.0822 | Accuracy: 97.91%    
+Epoch 03 | Loss: 0.0619 | Accuracy: 98.69%    
+Epoch 04 | Loss: 0.0584 | Accuracy: 98.95%    
+Epoch 05 | Loss: 0.0551 | Accuracy: 98.95%    
+
+Transfer Learning Complete! Model successfully personalized!
+```
+
+---
+
+## 📂 Project Structure
+- `/hdl/` - SystemVerilog source code and testbenches for the Systolic Array and PEs.
+- `/ip_repo/` - The packaged AXI-Stream IP ready for Vivado Block Designs.
+- `/software/` - The Vitis C Baremetal applications, including the `benchmark.c` and `har_fpga_transfer.c` scripts.
+- `/factory_model_training.py` - The PyTorch script used to generate the pre-trained `W_Head_Init` frozen weights.
+
+---
+
+*Project developed using Xilinx Vivado and Vitis on the Zynq-7000 SoC architecture.*
